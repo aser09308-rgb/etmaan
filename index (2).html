@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نظام اطمئنان - الإدارة</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#1c2733;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;font-size:16px}
+.w{max-width:680px;margin:0 auto;padding:12px}h1{font-size:20px;margin:8px 0}h2{font-size:16px;margin:0 0 8px}
+.card{background:#fff;border:1px solid #e3e8ee;border-radius:12px;padding:12px;margin:10px 0}
+input,select{width:100%;font:inherit;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #cbd3dc}
+button,.b{font:inherit;font-size:14px;padding:9px 12px;border-radius:8px;border:0;background:#0b6e4f;color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+.s{background:#e6ebf0;color:#1c2733}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}.row>input,.row>select{flex:1;min-width:110px}
+.tabs{display:flex;gap:6px;position:sticky;top:0;background:#f4f6f8;padding:6px 0;z-index:5}.tabs button{flex:1;background:#e6ebf0;color:#1c2733}.tabs button.on{background:#0b6e4f;color:#fff}
+.mu{color:#5f6c7b;font-size:13px}.rem{color:#b3261e;font-weight:700}.ok{color:#0b6e4f;font-weight:700}
+.bar{height:7px;background:#e6ebf0;border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:#0b6e4f}
+.stat{display:flex;gap:8px;margin:10px 0}.stat div{flex:1;text-align:center;background:#fff;border:1px solid #e3e8ee;border-radius:12px;padding:10px}.stat b{display:block;font-size:18px}
+.ph{direction:ltr;text-align:right}table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px 4px;border-bottom:1px solid #e3e8ee;text-align:right}.sc{overflow-x:auto}
+#pa{display:none}@page{margin:14mm}
+@media print{body>.w{display:none}#pa{display:block;direction:rtl}#pa table{font-size:15px}}
+</style>
+</head>
+<body>
+<div class="w">
+<div id="login" class="card"><h1>نظام اطمئنان</h1>
+<input id="em" type="email" placeholder="البريد الإلكتروني" autocomplete="username"><input id="pw" type="password" placeholder="كلمة السر" autocomplete="current-password">
+<div class="row"><button id="lg">دخول</button><span id="lerr" class="rem"></span></div></div>
+<div id="app" hidden>
+<div class="tabs" id="nav"><button data-n="courses">الدورات</button><button data-n="stats">الإحصائيات</button><button data-n="certs">الشهادات</button><button id="out" class="s" style="flex:.5">خروج</button></div>
+<div id="main"></div></div></div>
+<div id="pa"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const CUR='جنيه',CC='20';
+const MT={cash:'نقدي',instapay:'إنستاباي',vodafone_cash:'فودافون كاش',bank_transfer:'تحويل بنكي'};
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let P=[],T=[],E=[],Y=[],ui={v:'courses',pid:null,q:'',panel:null,bulk:false,cf:'',err:''};
+const norm=p=>{let d=String(p||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);else if(d.startsWith('0'))d=CC+d.slice(1);return d};
+const nameKey=n=>String(n||'').replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').trim().split(/\s+/).slice(0,3).join(' ');
+const tr=id=>T.find(t=>t.id===id),prog=id=>P.find(p=>p.id===id);
+const paidOf=e=>Y.filter(y=>y.enrollment_id===e.id).reduce((a,y)=>a+Number(y.amount),0);
+const sum=es=>{let t=0,p=0;es.forEach(e=>{t+=Number(e.agreed_price);p+=paidOf(e)});return{n:es.length,t,p,r:t-p}};
+const em=pid=>E.filter(e=>e.program_id===pid);
+const four=s=>`<div class="stat"><div><span class="mu">المتدربين</span><b>${s.n}</b></div><div><span class="mu">المطلوب</span><b>${s.t}</b></div><div><span class="mu">وصلني</span><b class="ok">${s.p}</b></div><div><span class="mu">فاضل</span><b class="rem">${s.r}</b></div></div>`;
+const wa=(e)=>{const t=tr(e.trainee_id),p=prog(e.program_id),pd=paidOf(e);
+ const m=`السلام عليكم ${t.full_name}،\nتنبيه بخصوص رسوم برنامج (${p.name}):\nالسعر ${e.agreed_price} — المدفوع ${pd} — المتبقي ${e.agreed_price-pd} ${CUR}\nبرجاء السداد في أقرب وقت. شكراً لك من مركز اطمئنان.`;
+ return 'https://wa.me/'+(t.whatsapp_phone||t.phone)+'?text='+encodeURIComponent(m)};
+async function q(p){const r=await p;if(r.error){alert('خطأ: '+r.error.message);throw r.error}return r.data}
+async function load(){
+ [P,T,E,Y]=await Promise.all([q(sb.from('programs').select('*').order('created_at')),q(sb.from('trainees').select('*').order('created_at')),q(sb.from('enrollments').select('*')),q(sb.from('payments').select('*').order('created_at'))]);
+ render();
+}
+function vCourses(){
+ return `<div class="card"><h2>إضافة برنامج</h2><input id="cn" placeholder="اسم البرنامج"><input id="cp" type="number" inputmode="decimal" placeholder="السعر">
+ <div class="row"><button data-a="addP">إضافة</button><span class="rem">${esc(ui.err)}</span></div></div>`+
+ (P.map(p=>{const s=sum(em(p.id));return `<div class="card"><b>${esc(p.name)}</b> <span class="mu">— ${p.price} ${CUR}</span>
+  <div class="mu">${s.n} متدرب | وصلني ${s.p} | <span class="rem">فاضل ${s.r}</span></div>
+  <div class="row"><button data-a="open" data-id="${p.id}">فتح البرنامج</button></div></div>`}).join('')||'<div class="card mu">لا توجد برامج.</div>');
+}
+function mList(){
+ const f=ui.q.trim();
+ return em(ui.pid).filter(e=>{const t=tr(e.trainee_id);return t&&(!f||t.full_name.includes(f)||t.phone.includes(f))}).map(e=>{
+  const t=tr(e.trainee_id),pd=paidOf(e),r=e.agreed_price-pd,pn=ui.panel&&ui.panel.e===e.id?ui.panel.k:null,pays=Y.filter(y=>y.enrollment_id===e.id);
+  return `<div class="card"><b>${esc(t.full_name)}</b><div class="mu ph">${esc(t.phone)}</div>
+  <div class="mu">السعر ${e.agreed_price} | وصل ${pd} | <span class="${r>0?'rem':'ok'}">${r>0?'فاضل '+r+' '+CUR:'تم السداد ✓'}</span></div>
+  <div class="bar"><i style="width:${e.agreed_price>0?Math.min(100,pd/e.agreed_price*100):100}%"></i></div>
+  <div class="row"><button data-a="pay" data-id="${e.id}">+ دفعة</button><button class="s" data-a="hist" data-id="${e.id}">الدفعات</button><button class="s" data-a="price" data-id="${e.id}">السعر</button><a class="b s" target="_blank" rel="noopener" href="${esc(wa(e))}">تنبيه واتس</a></div>
+  ${pn==='pay'?`<div class="row"><input id="amt" type="number" inputmode="decimal" placeholder="المبلغ"><select id="meth"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option><option value="vodafone_cash">فودافون كاش</option></select><input id="note" placeholder="ملاحظة"><button data-a="savePay" data-id="${e.id}">حفظ</button></div>`:''}
+  ${pn==='price'?`<div class="row"><input id="np" type="number" inputmode="decimal" placeholder="السعر الجديد"><button data-a="savePrice" data-id="${e.id}">حفظ</button></div>`:''}
+  ${pn==='hist'?`<div class="mu" style="margin-top:6px">${pays.length?pays.map(y=>esc(y.payment_date)+' — '+esc(y.amount)+' — '+(MT[y.payment_method]||'')+(y.notes?' ('+esc(y.notes)+')':'')).join('<br>'):'لا توجد دفعات'}</div>`:''}</div>`}).join('')||'<div class="card mu">لا يوجد متدربين.</div>';
+}
+function vCourse(){
+ const p=prog(ui.pid);if(!p)return'';const es=em(p.id),late=es.filter(e=>e.agreed_price-paidOf(e)>0);
+ return `<div class="row"><button class="s" data-a="back">← كل البرامج</button></div><h1>${esc(p.name)}</h1>${four(sum(es))}
+ <div class="card"><h2>إضافة متدرب للبرنامج</h2><input id="mn" placeholder="الاسم"><input id="mp" type="tel" inputmode="tel" placeholder="رقم التليفون">
+ <input id="mpr" type="number" inputmode="decimal" placeholder="السعر (فاضي = ${p.price})"><div class="row"><button data-a="addM">إضافة</button><span class="rem">${esc(ui.err)}</span></div></div>
+ <div class="row"><input id="q" placeholder="بحث" value="${esc(ui.q)}"><button class="s" data-a="bulk">المتأخرين (${late.length})</button></div>
+ ${ui.bulk?`<div class="card">`+late.map(e=>`<div class="row"><a class="b" target="_blank" rel="noopener" href="${esc(wa(e))}">${esc(tr(e.trainee_id).full_name)} — ${e.agreed_price-paidOf(e)}</a></div>`).join('')+'</div>':''}
+ <div id="mlist">${mList()}</div>`;
+}
+function vStats(){
+ const all=sum(E),pc=all.t?Math.round(all.p/all.t*100):0;
+ return `<h1>الإحصائيات</h1>${four({...all,n:new Set(E.map(e=>e.trainee_id)).size})}
+ <div class="card"><b>نسبة التحصيل: ${pc}%</b><div class="bar"><i style="width:${pc}%"></i></div></div>
+ <div class="card sc"><h2>حسب البرنامج</h2><table><tr><th>البرنامج</th><th>العدد</th><th>المطلوب</th><th>وصلني</th><th>فاضل</th></tr>
+ ${P.map(p=>{const s=sum(em(p.id));return `<tr><td>${esc(p.name)}</td><td>${s.n}</td><td>${s.t}</td><td class="ok">${s.p}</td><td class="rem">${s.r}</td></tr>`}).join('')}
+ <tr><th>الإجمالي</th><th>${all.n}</th><th>${all.t}</th><th>${all.p}</th><th>${all.r}</th></tr></table></div>`;
+}
+const people=()=>T.filter(t=>!ui.cf||E.some(e=>e.trainee_id===t.id&&e.program_id===ui.cf));
+function vCerts(){
+ const ps=people(),done=ps.filter(t=>t.national_id).length;
+ return `<h1>بيانات الشهادات</h1><div class="card mu">الاسم زي ما هيظهر في الشهادة + الرقم القومي (14 رقم). مكتمل ${done} من ${ps.length}.</div>
+ <div class="row"><select id="cf"><option value="">كل البرامج</option>${P.map(p=>`<option value="${p.id}"${ui.cf===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select><button data-a="pdf">تصدير PDF</button></div><div class="rem">${esc(ui.err)}</div>`+
+ (ps.map(t=>`<div class="card" data-t="${t.id}"><div class="mu ph">${esc(t.phone)}</div>
+ <input class="inn" placeholder="الاسم في الشهادة" value="${esc(t.certificate_name||t.full_name)}"><input class="inid" inputmode="numeric" maxlength="14" placeholder="الرقم القومي" value="${esc(t.national_id||'')}">
+ <div class="row"><button data-a="saveId">حفظ</button>${t.national_id?'<span class="ok">✓ محفوظ</span>':''}</div></div>`).join('')||'<div class="card mu">لا يوجد متدربين.</div>');
+}
+function render(){
+ document.querySelectorAll('#nav [data-n]').forEach(b=>b.className=b.dataset.n===(ui.v==='course'?'courses':ui.v)?'on':'');
+ $('#main').innerHTML=ui.v==='courses'?vCourses():ui.v==='course'?vCourse():ui.v==='stats'?vStats():vCerts();
+}
+const go=v=>{ui={...ui,v,panel:null,bulk:false,err:'',q:''};render();scrollTo(0,0)};
+document.addEventListener('click',async ev=>{
+ const n=ev.target.closest('#nav [data-n]');if(n){go(n.dataset.n);return}
+ const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;ui.err='';
+ try{
+ if(a==='open'){ui.pid=id;go('course');return}
+ if(a==='back'){go('courses');return}
+ if(a==='bulk'){ui.bulk=!ui.bulk;render();return}
+ if(a==='pay'||a==='hist'||a==='price'){ui.panel={e:id,k:a};render();return}
+ if(a==='addP'){const nm=$('#cn').value.trim(),pr=$('#cp').value;if(!nm||pr===''){ui.err='اكتب الاسم والسعر';render();return}
+  await q(sb.from('programs').insert({name:nm,price:Number(pr)}));await load();return}
+ if(a==='addM'){const nm=$('#mn').value.trim(),ph=norm($('#mp').value),p=prog(ui.pid),pr=$('#mpr').value;
+  if(!nm||ph.length<8){ui.err='اكتب الاسم ورقم صحيح';render();return}
+  let t=T.find(x=>x.phone===ph);
+  if(t&&E.some(e=>e.trainee_id===t.id&&e.program_id===p.id)){ui.err='مسجل في البرنامج ده';render();return}
+  if(!t&&nm.split(/\s+/).length>=3){const k=nameKey(nm),d=T.filter(x=>nameKey(x.full_name)===k);
+   if(d.length&&!confirm('تنبيه: يوجد متدرب بنفس الاسم الثلاثي:\n'+d.map(x=>x.full_name+' — '+x.phone).join('\n')+'\n\nهل تريد إضافة المتدرب الجديد؟'))return}
+  if(!t)t=await q(sb.from('trainees').insert({full_name:nm,phone:ph,whatsapp_phone:ph}).select().single());
+  await q(sb.from('enrollments').insert({trainee_id:t.id,program_id:p.id,agreed_price:pr===''?p.price:Number(pr)}));await load();return}
+ if(a==='savePay'){const amt=Number($('#amt').value),e=E.find(x=>x.id===id);if(!(amt>0))return;
+  if(amt>e.agreed_price-paidOf(e)){alert('المبلغ أكبر من المتبقي');return}
+  await q(sb.from('payments').insert({enrollment_id:id,amount:amt,payment_method:$('#meth').value,payment_date:new Date().toISOString().slice(0,10),notes:$('#note').value.trim()||null}));ui.panel=null;await load();return}
+ if(a==='savePrice'){const v=$('#np').value;if(v==='')return;await q(sb.from('enrollments').update({agreed_price:Number(v)}).eq('id',id));ui.panel=null;await load();return}
+ if(a==='saveId'){const c=b.closest('[data-t]'),nid=c.querySelector('.inid').value.replace(/\D/g,''),nm=c.querySelector('.inn').value.trim();
+  if(nid&&nid.length!==14){ui.err='الرقم القومي لازم 14 رقم';render();return}
+  await q(sb.from('trainees').update({certificate_name:nm||null,national_id:nid||null}).eq('id',c.dataset.t));await load();return}
+ if(a==='pdf'){const ps=people(),pn=ui.cf?prog(ui.cf).name:'كل البرامج';
+  $('#pa').innerHTML=`<h2>بيانات الشهادات — ${esc(pn)}</h2><table><tr><th>#</th><th>الاسم</th><th>الرقم القومي</th><th>التليفون</th></tr>`+ps.map((t,i)=>`<tr><td>${i+1}</td><td>${esc(t.certificate_name||t.full_name)}</td><td>${esc(t.national_id||'')}</td><td class="ph">${esc(t.phone)}</td></tr>`).join('')+'</table>';
+  setTimeout(()=>window.print(),150)}
+ }catch(e){}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){ui.q=e.target.value;$('#mlist').innerHTML=mList()}});
+document.addEventListener('change',e=>{if(e.target.id==='cf'){ui.cf=e.target.value;render()}});
+async function enter(){
+ const{data:{session}}=await sb.auth.getSession();if(!session)return;
+ const{data:pr}=await sb.from('profiles').select('role').eq('id',session.user.id).maybeSingle();
+ if(!pr||!['admin','reception'].includes(pr.role)){$('#lerr').textContent='هذا الحساب غير مصرح له بالدخول';await sb.auth.signOut();return}
+ $('#login').hidden=true;$('#app').hidden=false;await load();
+}
+$('#lg').onclick=async()=>{$('#lerr').textContent='';const{error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});
+ if(error){$('#lerr').textContent='بيانات الدخول غير صحيحة';return}enter()};
+$('#out').onclick=async()=>{await sb.auth.signOut();location.reload()};
+enter();
+</script>
+</body>
+</html>
